@@ -63,13 +63,13 @@ export function MilesCard({ onNavy = false, quiet = false, bare = false }: { onN
     }
   }
 
-  function saveTotal(e: FormEvent) {
+  async function saveTotal(e: FormEvent) {
     e.preventDefault();
     if (!digits) {
       flash("Enter the lifetime miles");
       return;
     }
-    if (!setOdo(Number(digits))) return;
+    if (!(await setOdo(Number(digits)))) return;
     flash("Reading saved");
     setMode(null);
     setDigits("");

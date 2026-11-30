@@ -2,10 +2,10 @@ import { create } from "zustand";
 import { backupAppOk, backupVersion } from "@/lib/backup-version";
 import { deleteFile } from "@/lib/files";
 import { asTires, emptyTires, tirePhotoIds, type TireRecord } from "@/lib/tires";
-import { cadenceLabel, tasks, type Cadence } from "@/data/schedule";
+import { tasks, type Cadence } from "@/data/schedule";
 import { vinOk, vinYear } from "@/data/coach";
 import { checklistById } from "@/data/checklists";
-import { daysBetween, formatWhen, realDay, repairDay, shiftIso, shiftYears, todayIso } from "@/lib/date";
+import { daysBetween, realDay, repairDay, todayIso } from "@/lib/date";
 import { latestService, markAfterOwnedEdit, markFromService, taskFromJob } from "@/lib/schedule-link";
 import { backupWeights, mergeWeightsFile, readWeightsFile, restoreWeightsFile, savedTicketCount, writeWeightsFile } from "@/lib/weights";
 import { mergeLevelFile } from "@/lib/level";
@@ -15,6 +15,27 @@ import type { SupplyRecord } from "@/lib/supplies";
 import { asSupplies, emptySupplies } from "@/lib/supplies";
 import type { Plates } from "@/lib/plates";
 import { asPlates, emptyPlates } from "@/lib/plates";
+import { keptLugAck, previousLugAck, readLugAck, settleLug, settledWheel } from "@/lib/due";
+import {
+  adoptExternalSave,
+  armClearKeptRaw,
+  commit,
+  enqueue,
+  load,
+  markDropped,
+  NEWER_TOAST,
+  RAW_KEY,
+  save,
+  saveProblemNow,
+  STALE_TOAST,
+  STORE_KEY,
+  UNREADABLE_TOAST,
+  bindPersist,
+} from "@/lib/persist";
+import { isRoot, screenTitle, tabFor, type TabName } from "@/lib/screens";
+export { STORE_SCHEMA } from "@/lib/persist";
+export { isRoot, screenTitle, tabFor };
+export { dueOf, nextDue, pickNextTask, retorqueDue, retorqueWatch, settledWheel } from "@/lib/due";
 
 export type Screen =
   | { name: "home" }
@@ -146,20 +167,8 @@ type Persisted = {
   rev?: number;
 };
 
-const KEY = "rivetcare-v1";
-const BROKEN_KEY = "rivetcare-v1-unreadable";
-const RAW_KEY = "rivetcare-v1-before-trim";
-/** Bump when a stored field must survive an older build. Older builds refuse to write over a higher number. */
-export const STORE_SCHEMA = 1;
-export const UNREADABLE_TOAST = "The saved copy on this phone could not be read. It was kept. This change was not saved.";
-const NEWER_TOAST = "This phone has a newer copy of the book. This version will not change it.";
-const STALE_TOAST = "Another tab saved first. This change was not saved.";
-let saveBlocked: false | "unreadable" | "newer" = false;
-let saveProblem: "" | "newer" | "stale" | "full" = "";
-let seenRev = 0;
-let listening = false;
 
-const roots = new Set(["home", "fix", "care", "parts", "more", "log", "records"]);
+let listening = false;
 
 function resumeWinter(place: CoachRecord["winterPlace"]): Partial<State> | Record<string, never> {
   if (!place) return {};
@@ -174,218 +183,6 @@ function resumeWinter(place: CoachRecord["winterPlace"]): Partial<State> | Recor
     cursor: 1,
     activeTab: frame.tab,
   };
-}
-
-function keepBroken(raw: string) {
-  try {
-    localStorage.setItem(BROKEN_KEY, raw);
-  } catch {
-    /* the raw text is still held in memory */
-  }
-}
-
-function load(): { data: Partial<Persisted>; block: false | "unreadable" | "newer"; kept: string } {
-  if (typeof window === "undefined") return { data: {}, block: false, kept: "" };
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(KEY);
-  } catch {
-    return { data: {}, block: false, kept: "" };
-  }
-  if (!raw) return { data: {}, block: false, kept: "" };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    keepBroken(raw);
-    saveBlocked = "unreadable";
-    return { data: {}, block: "unreadable", kept: raw };
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    keepBroken(raw);
-    saveBlocked = "unreadable";
-    return { data: {}, block: "unreadable", kept: raw };
-  }
-  const row = parsed as Persisted;
-  if (typeof row.schema === "number" && row.schema > STORE_SCHEMA) {
-    saveBlocked = "newer";
-    return { data: {}, block: "newer", kept: "" };
-  }
-  seenRev = typeof row.rev === "number" && Number.isFinite(row.rev) && row.rev >= 0 ? row.rev : 0;
-  saveBlocked = false;
-  return { data: row, block: false, kept: "" };
-}
-
-let saveInside = false;
-
-function save(p: Persisted, quiet = false): boolean | Promise<boolean> {
-  const locks = typeof document !== "undefined" && typeof navigator !== "undefined" ? navigator.locks : undefined;
-  if (locks && !saveInside) {
-    return locks.request("rivetcare-v1", () => {
-      saveInside = true;
-      try {
-        return saveNow(p, quiet);
-      } finally {
-        saveInside = false;
-      }
-    });
-  }
-  return saveNow(p, quiet);
-}
-
-let dropped = false;
-
-function saveNow(p: Persisted, quiet = false): boolean {
-  if (typeof window === "undefined") return true;
-  if (dropped) {
-    saveProblem = "stale";
-    return false;
-  }
-  saveProblem = "";
-  if (saveBlocked === "newer") {
-    saveProblem = "newer";
-    return false;
-  }
-  let currentRev = 0;
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as unknown;
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const row = parsed as Persisted;
-        if (typeof row.schema === "number" && row.schema > STORE_SCHEMA) {
-          saveBlocked = "newer";
-          saveProblem = "newer";
-          return false;
-        }
-        if (typeof row.rev === "number" && Number.isFinite(row.rev) && row.rev >= 0) currentRev = row.rev;
-      }
-    } else if (seenRev > 0) {
-      dropped = true;
-      saveProblem = "stale";
-      window.location.reload();
-      return false;
-    }
-  } catch {
-    /* a broken value can be replaced by a restore */
-  }
-  if (currentRev > seenRev) {
-    saveProblem = "stale";
-    adoptExternalSave("quiet");
-    return false;
-  }
-  const nextRev = currentRev + 1;
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ ...p, schema: STORE_SCHEMA, rev: nextRev }));
-    seenRev = nextRev;
-    if (saveBlocked === "unreadable") saveBlocked = false;
-    if (clearKeptRaw) {
-      clearKeptRaw = false;
-      try {
-        localStorage.removeItem(RAW_KEY);
-      } catch {
-        /* the extra copy can stay until the phone is erased */
-      }
-    }
-    return true;
-  } catch {
-    saveProblem = "full";
-    if (!quiet) {
-      try {
-        useApp.getState().flash("This phone is full. That change was not saved.");
-      } catch {
-        /* the store is still starting */
-      }
-    }
-    return false;
-  }
-}
-
-let clearKeptRaw = false;
-let commitTail: Promise<void> = Promise.resolve();
-
-type Patch = Partial<State>;
-type PatchSource = Patch | ((live: State) => Patch | null);
-
-/** Run a save after any save already waiting. In Node each save runs immediately. */
-function enqueue<T>(job: () => T | Promise<T>): T | Promise<T> {
-  const queued = typeof document !== "undefined" && typeof navigator !== "undefined" && navigator.locks;
-  if (!queued) return job();
-  const run = commitTail.then(() => Promise.resolve(job()));
-  commitTail = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run;
-}
-
-/** Write the change first. The screen updates only when the phone accepts it. */
-function commit(source: PatchSource): boolean | Promise<boolean> {
-  if (saveBlocked === "unreadable") {
-    useApp.setState({ toast: UNREADABLE_TOAST });
-    return false;
-  }
-  if (saveBlocked === "newer") {
-    useApp.setState({ toast: NEWER_TOAST });
-    return false;
-  }
-  return enqueue(() => applyCommit(source));
-}
-
-function applyCommit(source: PatchSource): boolean | Promise<boolean> {
-  const live = useApp.getState();
-  const patch = typeof source === "function" ? source(live) : source;
-  if (!patch) return false;
-  if (!Object.keys(patch).length) return true;
-  const wrote = save(persisted({ ...live, ...patch }), true);
-  const finish = (ok: boolean) => {
-    if (!ok) {
-      const toast = saveProblem === "newer" ? NEWER_TOAST : saveProblem === "stale" ? STALE_TOAST : "This phone is full. That change was not saved.";
-      useApp.setState({ toast });
-      if (saveProblem !== "stale") {
-        window.setTimeout(() => {
-          if (useApp.getState().toast === toast) useApp.setState({ toast: "" });
-        }, 1600);
-      }
-      return false;
-    }
-    useApp.setState({ ...patch, keptRaw: "" });
-    return true;
-  };
-  return wrote instanceof Promise ? wrote.then(finish) : finish(wrote);
-}
-
-type TabName = "home" | "fix" | "care" | "parts" | "more" | "log" | "records";
-type Frame = { screen: Screen; tab: TabName };
-
-/** Which bottom tab a screen belongs to. A push from Home must light this, not Home. */
-export function tabFor(screen: Screen): TabName {
-  switch (screen.name) {
-    case "home":
-      return "home";
-    case "fix":
-    case "symptom":
-    case "codes":
-    case "flow":
-    case "flows":
-    case "table":
-      return "fix";
-    case "care":
-    case "procedure":
-    case "procedures":
-    case "tires":
-    case "supplies":
-      return "care";
-    case "records":
-    case "log":
-    case "notes":
-    case "history":
-    case "backup":
-    case "desk":
-      return "records";
-    default:
-      return "more";
-  }
 }
 
 const MAX_TRAIL = 40;
@@ -417,9 +214,9 @@ type State = CoachRecord & {
   guideQuery: string;
   hydrate: () => void;
   setModel: (id: string) => void;
-  setOdo: (n: number) => boolean;
+  setOdo: (n: number) => Promise<boolean>;
   addTripMiles: (delta: number, note?: string) => void;
-  setTires: (patch: Partial<TireRecord>) => boolean | Promise<boolean>;
+  setTires: (patch: Partial<TireRecord>) => Promise<boolean>;
   setSupplies: (patch: Partial<SupplyRecord>) => void;
   setPlates: (patch: Partial<Plates>) => void;
   finishSetup: (miles: number | null, confirmCoach?: boolean) => void;
@@ -429,7 +226,7 @@ type State = CoachRecord & {
   setNickname: (s: string) => void;
   setModelYear: (year: number | null) => void;
   setTrailerPhoto: (id: string | null) => void;
-  importBackup: (raw: string | Record<string, unknown>) => { ok: true; files: { id: string; mime: string; data: string }[]; notice: string; apply: () => boolean | Promise<boolean> } | { ok: false; reason?: "future" | "large" };
+  importBackup: (raw: string | Record<string, unknown>) => { ok: true; files: { id: string; mime: string; data: string }[]; notice: string; apply: () => Promise<boolean> } | { ok: false; reason?: "future" | "large" };
   dismissHint: () => void;
   dismissInstall: () => void;
   dismissCopyNudge: () => void;
@@ -443,16 +240,16 @@ type State = CoachRecord & {
   clearWheelOff: () => void;
   toggleCheck: (listId: string, itemId: string) => void;
   clearList: (listId: string) => void;
-  addLog: (note: string, files?: LogFile[], job?: string, keepDraft?: boolean, when?: { iso?: string; miles?: number; detail?: ServiceDetail; taskId?: string }) => boolean | Promise<boolean>;
-  setLogDraft: (draft: { note: string; job: string; files: LogFile[] } | null) => boolean | Promise<boolean>;
+  addLog: (note: string, files?: LogFile[], job?: string, keepDraft?: boolean, when?: { iso?: string; miles?: number; detail?: ServiceDetail; taskId?: string }) => Promise<boolean>;
+  setLogDraft: (draft: { note: string; job: string; files: LogFile[] } | null) => Promise<boolean>;
   setWinterPlace: (place: CoachRecord["winterPlace"]) => void;
-  updateLog: (id: string, note: string, when?: { iso?: string; miles?: number; detail?: ServiceDetail }) => boolean | Promise<boolean>;
+  updateLog: (id: string, note: string, when?: { iso?: string; miles?: number; detail?: ServiceDetail }) => Promise<boolean>;
   removeLog: (id: string) => void;
   removeLogFile: (entryId: string, fileId: string) => void;
-  addShot: (key: string, file: LogFile) => boolean | Promise<boolean>;
+  addShot: (key: string, file: LogFile) => Promise<boolean>;
   removeShot: (key: string, fileId: string) => void;
-  addNote: (text: string) => boolean | Promise<boolean>;
-  updateNote: (id: string, text: string) => boolean | Promise<boolean>;
+  addNote: (text: string) => Promise<boolean>;
+  updateNote: (id: string, text: string) => Promise<boolean>;
   removeNote: (id: string) => void;
   push: (s: Screen) => void;
   back: () => void;
@@ -1016,48 +813,13 @@ function listen() {
   if (listening || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
   listening = true;
   window.addEventListener("storage", (event) => {
-    if (event.key !== KEY) return;
+    if (event.key !== STORE_KEY) return;
     if (event.newValue == null) {
-      dropped = true;
+      markDropped();
       window.location.reload();
       return;
     }
     adoptExternalSave("tab");
-  });
-}
-
-/** Another tab wrote the phone copy. Adopt it. A quiet adopt is the stale save refusing to overwrite. */
-export function adoptExternalSave(why: "tab" | "quiet" = "tab") {
-  if (typeof window === "undefined") return;
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(KEY);
-  } catch {
-    return;
-  }
-  if (!raw) return;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return;
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
-  const row = parsed as Persisted;
-  if (typeof row.schema === "number" && row.schema > STORE_SCHEMA) {
-    saveBlocked = "newer";
-    saveProblem = "newer";
-    useApp.setState({ toast: NEWER_TOAST, keptRaw: "" });
-    return;
-  }
-  const rev = typeof row.rev === "number" && Number.isFinite(row.rev) && row.rev >= 0 ? row.rev : 0;
-  if (rev <= seenRev) return;
-  seenRev = rev;
-  if (saveBlocked === "newer") saveBlocked = false;
-  useApp.setState({
-    ...fieldsFrom(row),
-    keptRaw: "",
-    ...(why === "tab" ? { toast: "Updated from another tab." } : {}),
   });
 }
 
@@ -1124,7 +886,7 @@ export const useApp = create<State>((set, get) => ({
     if (notice && loaded.block !== "unreadable") {
       let raw = "";
       try {
-        raw = localStorage.getItem(KEY) ?? "";
+        raw = localStorage.getItem(STORE_KEY) ?? "";
       } catch {
         raw = "";
       }
@@ -1145,15 +907,10 @@ export const useApp = create<State>((set, get) => ({
           if (!ok) return;
           set({ keptRaw: raw, toast: `${notice} The original was kept.` });
         };
-        if (wrote instanceof Promise) {
-          void wrote.then((ok) => {
-            finish(ok);
-            if (ok) clearKeptRaw = true;
-          }).catch(() => undefined);
-        } else {
-          finish(wrote);
-          if (wrote) clearKeptRaw = true;
-        }
+        void Promise.resolve(wrote).then((ok) => {
+          finish(ok);
+          if (ok) armClearKeptRaw();
+        });
       }
     }
   },
@@ -1170,10 +927,9 @@ export const useApp = create<State>((set, get) => ({
   setOdo: (n) => {
     if (!Number.isInteger(n) || n < 0 || n > MILES_MAX) {
       get().flash("Miles have to be from 0 to 1,000,000.");
-      return false;
+      return Promise.resolve(false);
     }
-    commit((live) => ({ odometer: n, ...settleLug(live.wheelOff, n, live.lugAck) }));
-    return true;
+    return commit((live) => ({ odometer: n, ...settleLug(live.wheelOff, n, live.lugAck) }));
   },
   setTires: (patch) => {
     return commit((live) => ({ tires: asTires({ ...live.tires, ...patch }) }));
@@ -1363,7 +1119,7 @@ export const useApp = create<State>((set, get) => ({
             if (!ok) {
               if (weights) restoreWeightsFile(previousWeights);
               if (level) restoreLevelFile(previousLevel);
-              const toast = saveProblem === "newer" ? NEWER_TOAST : saveProblem === "stale" ? STALE_TOAST : "";
+              const toast = saveProblemNow() === "newer" ? NEWER_TOAST : saveProblemNow() === "stale" ? STALE_TOAST : "";
               if (toast) set({ toast });
               return false;
             }
@@ -1392,7 +1148,7 @@ export const useApp = create<State>((set, get) => ({
             });
             return true;
           };
-          return wrote instanceof Promise ? wrote.then(finish) : finish(wrote);
+          return Promise.resolve(wrote).then(finish);
         }),
     };
   },
@@ -2052,17 +1808,19 @@ export const useApp = create<State>((set, get) => ({
   },
 }));
 
-export function isRoot(screen: Screen) {
-  return roots.has(screen.name);
-}
+bindPersist({
+  flash: (msg) => useApp.getState().flash(msg),
+  setState: (patch) => useApp.setState(patch as Partial<State>),
+  getToast: () => useApp.getState().toast,
+  getState: () => useApp.getState(),
+  toPersisted: (state) => persisted(state as State),
+  fieldsFrom: (row) => fieldsFrom(row),
+});
 
 export const MAX_BACKUP_TEXT = 80 * 1024 * 1024;
 export const MAX_IMPORT_COACHES = 20;
 export const MAX_BACKUP_FILES = 200;
 export const MAX_BACKUP_B64 = 21_000_000;
-const RETORQUE_MILES = [5, 10, 25, 50] as const;
-/** Keep a missed 50-mile check on screen for another 100 miles, then stop. */
-const RETORQUE_KEEP = 150;
 let undoToken = 0;
 
 function dropUndo() {
@@ -2070,76 +1828,6 @@ function dropUndo() {
   const pending = useApp.getState().undoCommit;
   useApp.setState({ toast: "", undo: null, undoCommit: null });
   pending?.();
-}
-
-export function readLugAck(value: unknown): number {
-  return value === 5 || value === 10 || value === 25 || value === 50 ? value : 0;
-}
-
-function keptLugAck(wheelOff: number | null, odo: number, value: unknown): number {
-  const ack = readLugAck(value);
-  if (!ack) return 0;
-  if (wheelOff != null) return ack;
-  if (odo > 0 && odo < RETORQUE_KEEP) return ack;
-  return 0;
-}
-
-function settleLug(wheelOff: number | null, odo: number, ack: number) {
-  const kept = settledWheel(wheelOff, odo);
-  if (wheelOff != null && kept == null) return { wheelOff: null, lugAck: 0 };
-  return { wheelOff: kept, lugAck: keptLugAck(kept, odo, ack) };
-}
-
-function previousLugAck(ack: number): number {
-  if (ack === 50) return 25;
-  if (ack === 25) return 10;
-  if (ack === 10) return 5;
-  return 0;
-}
-
-export function settledWheel(start: unknown, odo: number): number | null {
-  if (typeof start !== "number" || !Number.isFinite(start) || start < 0) return null;
-  if (odo >= start + RETORQUE_KEEP) return null;
-  return start;
-}
-
-export function nextLugStage(ack: number): 5 | 10 | 25 | 50 | null {
-  return RETORQUE_MILES.find((miles) => miles > ack) ?? null;
-}
-
-export function retorqueDue(start: number | null, odo: number, ack = 0) {
-  if (start === null) return [];
-  return RETORQUE_MILES.filter((miles) => miles > ack && odo < start + miles).map((miles) => ({
-    miles,
-    at: start + miles,
-    left: Math.max(0, start + miles - odo),
-  }));
-}
-
-/** Where the 5 / 10 / 25 / 50 count starts. A trailer still near those first miles counts from 0 until a stage is marked. */
-export function retorqueOrigin(wheelOff: number | null, odo: number, marked: boolean, ack = 0): number | null {
-  if (!(odo > 0)) return null;
-  if (ack >= 50) return null;
-  if (wheelOff != null && wheelOff >= 0 && odo < wheelOff + RETORQUE_KEEP) return wheelOff;
-  if (wheelOff != null) return null;
-  if (marked && ack === 0) return null;
-  if (odo < RETORQUE_KEEP) return 0;
-  return null;
-}
-
-export function retorqueWatch(wheelOff: number | null, odo: number, marked: boolean, ack = 0) {
-  const start = retorqueOrigin(wheelOff, odo, marked, ack);
-  const current = start == null ? null : nextLugStage(ack);
-  const upcoming = retorqueDue(start, odo, ack);
-  const missed =
-    start == null
-      ? []
-      : RETORQUE_MILES.filter((miles) => miles > ack && odo >= start + miles).map((miles) => ({
-          miles,
-          at: start + miles,
-          left: 0,
-        }));
-  return { start, upcoming, missed, current };
 }
 
 function backupFiles(value: unknown, log: LogEntry[], extra: string[] = []) {
@@ -2160,36 +1848,6 @@ function backupFiles(value: unknown, log: LogEntry[], extra: string[] = []) {
   return files;
 }
 
-export function dueOf(
-  cadence: Cadence,
-  mark: DoneMark | undefined,
-  odo: number,
-): "trip" | "unset" | "ok" | "due" {
-  if (cadence.type === "trip") return "trip";
-  if (!mark) return "unset";
-  const today = todayIso();
-  const dateDue = (iso: string | null) => {
-    if (!iso) return null;
-    return today >= iso;
-  };
-  if (cadence.type === "days") {
-    const due = dateDue(shiftIso(mark.iso, cadence.every));
-    return due == null ? "unset" : due ? "due" : "ok";
-  }
-  if (cadence.type === "years") {
-    const due = dateDue(shiftYears(mark.iso, cadence.every));
-    return due == null ? "unset" : due ? "due" : "ok";
-  }
-  if (cadence.type === "season") {
-    const due = dateDue(shiftIso(mark.iso, 180));
-    return due == null ? "unset" : due ? "due" : "ok";
-  }
-  const byMiles = odo > 0 && mark.miles > 0 && odo - mark.miles >= cadence.every;
-  const byDays = cadence.alsoDays ? dateDue(shiftIso(mark.iso, cadence.alsoDays)) : false;
-  if (byDays == null && !byMiles) return "unset";
-  return byMiles || byDays ? "due" : "ok";
-}
-
 function asListDone(value: unknown): Record<string, string> {
   if (!value || typeof value !== "object") return {};
   const out: Record<string, string> = {};
@@ -2208,258 +1866,4 @@ function stampList(listId: string, checks: Record<string, Record<string, boolean
   if (items.length > 0 && items.every((item) => state[item.id])) next[listId] = todayIso();
   else delete next[listId];
   return next;
-}
-
-function ageDays(iso: string) {
-  return daysBetween(iso, todayIso());
-}
-
-function nextDateIso(cadence: Cadence, mark: DoneMark): string | null {
-  if (cadence.type === "days") return shiftIso(mark.iso, cadence.every);
-  if (cadence.type === "years") return shiftYears(mark.iso, cadence.every);
-  if (cadence.type === "season") return shiftIso(mark.iso, 180);
-  if (cadence.type === "miles" && cadence.alsoDays) return shiftIso(mark.iso, cadence.alsoDays);
-  return null;
-}
-
-/** The one calendar date for this job. Null for trip items, mile-only jobs, and anything not yet marked. */
-export function calendarDate(cadence: Cadence, mark: DoneMark | undefined): string | null {
-  if (!mark) return null;
-  if (cadence.type === "trip") return null;
-  if (cadence.type === "miles" && !cadence.alsoDays) return null;
-  return nextDateIso(cadence, mark);
-}
-
-function nextMilesLeft(cadence: Cadence, mark: DoneMark, odo: number): number | null {
-  if (cadence.type !== "miles" || !(mark.miles > 0) || !(odo > 0)) return null;
-  return mark.miles + cadence.every - odo;
-}
-
-export function dueWhy(cadence: Cadence, mark: DoneMark | undefined, odo: number) {
-  const state = dueOf(cadence, mark, odo);
-  const label = cadenceLabel(cadence);
-  if (state === "unset" && cadence.type === "miles") return `No start mileage · ${label}`;
-  if (state === "unset") return `No date yet · ${label}`;
-  if (state === "ok") return `OK · ${label}`;
-  if (state !== "due" || !mark) return label;
-  const age = ageDays(mark.iso);
-  if (cadence.type === "miles") {
-    const miles = odo > 0 && mark.miles > 0 ? odo - mark.miles : 0;
-    const byMiles = mark.miles > 0 && miles >= cadence.every;
-    const byDays = cadence.alsoDays != null && age != null && age >= cadence.alsoDays;
-    if (byMiles && byDays) return `Due · ${miles.toLocaleString()} miles and ${age} days`;
-    if (byMiles) return `Due · ${miles.toLocaleString()} miles`;
-    if (byDays && age != null) return `Due · ${age} days`;
-  }
-  if (age != null && age >= 0) return `Due · ${age} days`;
-  return `Due · ${label}`;
-}
-
-/** The next mile reading or calendar date from the last mark. Null once that limit has passed. */
-export function nextDue(cadence: Cadence, mark: DoneMark | undefined, odo: number): string | null {
-  if (cadence.type === "trip") return null;
-  if (!mark || dueOf(cadence, mark, odo) !== "ok") return null;
-  const when = nextDateIso(cadence, mark);
-  const dateText = when ? formatWhen(when) : null;
-  if (cadence.type === "days" || cadence.type === "years" || cadence.type === "season") {
-    return dateText ? `Next ${dateText}` : null;
-  }
-  if (cadence.type !== "miles") return null;
-  const left = nextMilesLeft(cadence, mark, odo);
-  const at = mark.miles > 0 ? mark.miles + cadence.every : null;
-  const mileText =
-    at == null || left == null || left <= 0
-      ? null
-      : `Next ${at.toLocaleString()} mi · ${left.toLocaleString()} left`;
-  if (dateText && mileText) return `${mileText} or ${dateText}`;
-  return mileText ?? (dateText ? `Next ${dateText}` : null);
-}
-
-/** Calendar days until the next date, while the job is still ahead. */
-export function daysUntilNext(cadence: Cadence, mark: DoneMark | undefined, odo: number): number | null {
-  if (!mark || dueOf(cadence, mark, odo) !== "ok") return null;
-  const when = nextDateIso(cadence, mark);
-  const left = when ? daysBetween(todayIso(), when) : null;
-  return left != null && left > 0 ? left : null;
-}
-
-/** Last completion and the next date and miles. Nulls stay off the card. Intervals are the ones already on the job. */
-export function serviceWindow(cadence: Cadence, mark: DoneMark | undefined, _odo: number) {
-  const lastDate = mark ? formatWhen(mark.iso) : null;
-  const lastMiles = mark && mark.miles > 0 ? `${mark.miles.toLocaleString()} mi` : null;
-  const when = mark ? nextDateIso(cadence, mark) : null;
-  const nextDate = when ? formatWhen(when) : null;
-  let nextMiles: string | null = null;
-  if (cadence.type === "miles") {
-    if (mark && mark.miles > 0) nextMiles = `${(mark.miles + cadence.every).toLocaleString()} mi`;
-  }
-  return { lastDate, lastMiles, nextDate, nextMiles };
-}
-
-/** Overdue, the 30-day window, the 500-mile window, a recent mark, or no mark. A job is in only one of these. */
-export function maintainBand(
-  cadence: Cadence,
-  mark: DoneMark | undefined,
-  odo: number,
-): "overdue" | "days" | "miles" | "recent" | "none" | "later" | "trip" {
-  if (cadence.type === "trip") return "trip";
-  if (dueOf(cadence, mark, odo) === "due") return "overdue";
-  if (!mark) return "none";
-  const left = soonLeft(cadence, mark, odo);
-  if (left?.days != null) return "days";
-  if (left?.miles != null) return "miles";
-  const age = daysBetween(mark.iso, todayIso());
-  if (age != null && age >= 0 && age <= 90) return "recent";
-  return "later";
-}
-
-/**
- * The job that should sit on the Next due card.
- * Overdue first, then the soonest date still ahead. Trip items, including lug re-torque, are not in this list.
- */
-export function pickNextTask(
-  rows: { id: string; cadence: Cadence; mark: DoneMark | undefined }[],
-  odo: number,
-): { id: string; why: "due" | "soon" | "next" } | null {
-  let best: { id: string; why: "due" | "soon" | "next"; key: number } | null = null;
-  for (const row of rows) {
-    const rank = rankDue(row.cadence, row.mark, odo);
-    if (!rank) continue;
-    if (!best || rank.key < best.key) best = { id: row.id, why: rank.why, key: rank.key };
-  }
-  return best ? { id: best.id, why: best.why } : null;
-}
-
-function rankDue(cadence: Cadence, mark: DoneMark | undefined, odo: number): { why: "due" | "soon" | "next"; key: number } | null {
-  if (cadence.type === "trip") return null;
-  if (!mark) return null;
-  const state = dueOf(cadence, mark, odo);
-  if (state !== "due" && state !== "ok") return null;
-  const when = nextDateIso(cadence, mark);
-  const daysLeft = when ? daysBetween(todayIso(), when) : null;
-  const milesLeft = nextMilesLeft(cadence, mark, odo);
-  if (state === "due") {
-    const pastDays = daysLeft != null && daysLeft <= 0 ? -daysLeft : 0;
-    const pastMiles = milesLeft != null && milesLeft <= 0 ? -milesLeft : 0;
-    return { why: "due", key: -(pastDays * 1_000_000 + pastMiles) };
-  }
-  const dayScore = daysLeft != null && daysLeft > 0 ? daysLeft : null;
-  const mileScore = milesLeft != null && milesLeft > 0 ? milesLeft : null;
-  if (dayScore == null && mileScore == null) return null;
-  const why = dueSoon(cadence, mark, odo) ? "soon" : "next";
-  if (dayScore != null) return { why, key: 1_000_000 + dayScore };
-  return { why, key: 2_000_000 + (mileScore ?? 0) };
-}
-
-/**
- * Still inside a longer interval, and inside the last 30 days or the last 500 miles.
- * A monthly job is not "soon" the day it is marked. It stays OK until it is due.
- */
-export function dueSoon(cadence: Cadence, mark: DoneMark | undefined, odo: number) {
-  return soonLeft(cadence, mark, odo) != null;
-}
-
-/** What put the job in the soon window. Null when it is not in that window. */
-export function soonWhy(cadence: Cadence, mark: DoneMark | undefined, odo: number) {
-  const left = soonLeft(cadence, mark, odo);
-  if (!left) return null;
-  const parts: string[] = [];
-  if (left.days != null) parts.push(`${left.days} days left`);
-  if (left.miles != null) parts.push(`${left.miles.toLocaleString()} miles left`);
-  return parts.join(" · ");
-}
-
-function soonLeft(cadence: Cadence, mark: DoneMark | undefined, odo: number): { days: number | null; miles: number | null } | null {
-  if (dueOf(cadence, mark, odo) !== "ok" || !mark) return null;
-  const span =
-    cadence.type === "days" ? cadence.every : cadence.type === "years" ? cadence.every * 365 : cadence.type === "season" ? 180 : cadence.type === "miles" ? cadence.alsoDays ?? 0 : 0;
-  const when = nextDateIso(cadence, mark);
-  const left = when ? daysBetween(todayIso(), when) : null;
-  const days = span > 30 && left != null && left > 0 && left <= 30 ? left : null;
-  if (cadence.type !== "miles") return days == null ? null : { days, miles: null };
-  const milesLeft = nextMilesLeft(cadence, mark, odo);
-  const miles = cadence.every > 500 && milesLeft != null && milesLeft > 0 && milesLeft <= 500 ? milesLeft : null;
-  if (days == null && miles == null) return null;
-  return { days, miles };
-}
-
-export function screenTitle(s: Screen): string {
-  switch (s.name) {
-    case "home":
-      return "RivetCare";
-    case "fix":
-      return "Fix";
-    case "symptom":
-      return "Check";
-    case "care":
-      return "Maintain";
-    case "procedure":
-      return "Procedure";
-    case "procedures":
-      return "Procedures";
-    case "parts":
-      return "Parts";
-    case "part":
-      return "Part";
-    case "more":
-      return "Library";
-    case "checklist":
-      return "Checklist";
-    case "lists":
-      return "Checklists";
-    case "specs":
-      return "Glovebox card";
-    case "weights":
-      return "Weights";
-    case "level":
-      return "Trailer level";
-    case "tires":
-      return "Tires";
-    case "supplies":
-      return s.part === "battery" ? "Batteries" : s.part === "propane" ? "Propane cylinders" : "Cylinders";
-    case "service":
-      return "Service";
-    case "recalls":
-      return "Recalls";
-    case "codes":
-      return "Fault codes";
-    case "log":
-      return "Service log";
-    case "records":
-      return "Records";
-    case "backup":
-      return "Backup";
-    case "privacy":
-      return "Privacy";
-    case "history":
-      return "Owner's history";
-    case "notes":
-      return "Notes";
-    case "desk":
-      return "Shop sheet";
-    case "manuals":
-      return "Manuals";
-    case "tools":
-      return "On-board kit";
-    case "about":
-      return "About";
-    case "printout":
-      return "Print checklist";
-    case "table":
-      return "Checks table";
-    case "flows":
-      return "Flowcharts";
-    case "flow":
-      return "Flowchart";
-    case "figures":
-      return "Figures";
-    case "figure":
-      return "Figure";
-    case "sheet":
-      return "Figures";
-    case "offline":
-      return "Offline";
-    case "support":
-      return "Support";
-  }
 }

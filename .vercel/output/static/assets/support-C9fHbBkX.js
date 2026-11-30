@@ -1,0 +1,1 @@
+import{v as e}from"./index-TjlhxDYK.js";import{SupportSections as t}from"./legal-copy-DLuMP_6y.js";import{t as n}from"./public-page-C3Bxi_rW.js";var r=e();function i(){return(0,r.jsx)(n,{kicker:`RivetCare`,title:`Support`,children:(0,r.jsx)(t,{})})}export{i as component};

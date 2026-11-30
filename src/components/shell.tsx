@@ -1,16 +1,14 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookOpen, Calendar, ChevronLeft, ClipboardList, House, Plus, Search, Wrench, X } from "lucide-react";
 import { modelById, modelGroups } from "@/data/models";
 import { coachYear, vinMismatch, vinOk, vinProblem, vinYear } from "@/data/coach";
 import type { Hit } from "@/data/search";
 import { screenTitle, tabFor, useApp, type Screen } from "@/lib/store";
 import { addressAction, screenFromHash, screenToHash } from "@/lib/screen-url";
-import { HomeView } from "@/components/home-view";
-import { MoreView } from "@/components/library-view";
 import { AffiliationNote, DisclaimerCopy } from "@/components/disclaimer";
 import { SetupView } from "@/components/setup-view";
 import { DarkModeSwitch, PageTitle, Sheet } from "@/components/ui";
-import { OfflineView } from "@/components/offline-view";
+import { ScreenBody } from "@/components/screen-body";
 import { applyTheme, themeChoice } from "@/lib/theme";
 import { holdStorage, readStorageHold } from "@/lib/hold-storage";
 import { BOOK_VERSION } from "@/lib/book-version";
@@ -20,50 +18,6 @@ import { addBackLayer, backLayerCount, closeBackLayer, onBackLayers, removeBackL
 import { confirmRestore, RESTORE_NOTE, restoreApplying, subscribeRestoreHold, undoRestore } from "@/lib/restore-undo";
 import { MISSING_SCREEN } from "@/lib/missing-screen";
 import { ScreenBoundary } from "@/components/missing-screen";
-
-function loadNamed<M extends object, K extends keyof M>(load: () => Promise<M | undefined>, key: K) {
-  return load().then((mod) => {
-    const Comp = mod?.[key];
-    if (typeof Comp !== "function") throw new Error(MISSING_SCREEN);
-    return { default: Comp };
-  });
-}
-
-const FixView = lazy(() => loadNamed(() => import("@/components/fix-view"), "FixView"));
-const SymptomView = lazy(() => loadNamed(() => import("@/components/fix-view"), "SymptomView"));
-const CareView = lazy(() => loadNamed(() => import("@/components/care-view"), "CareView"));
-const ProcedureView = lazy(() => loadNamed(() => import("@/components/care-view"), "ProcedureView"));
-const PartsView = lazy(() => loadNamed(() => import("@/components/parts-view"), "PartsView"));
-const PartView = lazy(() => loadNamed(() => import("@/components/parts-view"), "PartView"));
-const AboutView = lazy(() => loadNamed(() => import("@/components/more-view"), "AboutView"));
-const ChecklistView = lazy(() => loadNamed(() => import("@/components/more-view"), "ChecklistView"));
-const ChecklistsView = lazy(() => loadNamed(() => import("@/components/more-view"), "ChecklistsView"));
-const CodesView = lazy(() => loadNamed(() => import("@/components/more-view"), "CodesView"));
-const LogView = lazy(() => loadNamed(() => import("@/components/more-view"), "LogView"));
-const RecordsView = lazy(() => loadNamed(() => import("@/components/records-view"), "RecordsView"));
-const BackupView = lazy(() => loadNamed(() => import("@/components/backup-view"), "BackupView"));
-const PrivacyView = lazy(() => loadNamed(() => import("@/components/privacy-view"), "PrivacyView"));
-const SupportView = lazy(() => loadNamed(() => import("@/components/support-view"), "SupportView"));
-const NotesView = lazy(() => loadNamed(() => import("@/components/notes-view"), "NotesView"));
-const ShopSheet = lazy(() => loadNamed(() => import("@/components/shop-sheet"), "ShopSheet"));
-const OwnerHistory = lazy(() => loadNamed(() => import("@/components/shop-sheet"), "OwnerHistory"));
-const ProceduresView = lazy(() => loadNamed(() => import("@/components/more-view"), "ProceduresView"));
-const RecallsView = lazy(() => loadNamed(() => import("@/components/more-view"), "RecallsView"));
-const SpecsView = lazy(() => loadNamed(() => import("@/components/more-view"), "SpecsView"));
-const ToolsView = lazy(() => loadNamed(() => import("@/components/more-view"), "ToolsView"));
-const PrintView = lazy(() => loadNamed(() => import("@/components/print-view"), "PrintView"));
-const TableView = lazy(() => loadNamed(() => import("@/components/table-view"), "TableView"));
-const FlowView = lazy(() => loadNamed(() => import("@/components/flow-view"), "FlowView"));
-const FlowsView = lazy(() => loadNamed(() => import("@/components/flow-view"), "FlowsView"));
-const FigureView = lazy(() => loadNamed(() => import("@/components/figure-view"), "FigureView"));
-const FiguresView = lazy(() => loadNamed(() => import("@/components/figure-view"), "FiguresView"));
-const SheetView = lazy(() => loadNamed(() => import("@/components/figure-view"), "SheetView"));
-const ManualsView = lazy(() => loadNamed(() => import("@/components/manuals-view"), "ManualsView"));
-const WeightsView = lazy(() => loadNamed(() => import("@/components/weights-view"), "WeightsView"));
-const LevelView = lazy(() => loadNamed(() => import("@/components/level-view"), "LevelView"));
-const ServiceView = lazy(() => loadNamed(() => import("@/components/service-view"), "ServiceView"));
-const TiresView = lazy(() => loadNamed(() => import("@/components/tires-view"), "TiresView"));
-const SuppliesView = lazy(() => loadNamed(() => import("@/components/supplies-view"), "SuppliesView"));
 
 const prompts = ["no hot water", "E-1", "glycol", "110", "brake grab", "winterize"];
 
@@ -1028,85 +982,4 @@ function Tab({ icon, label, on, go }: { icon: ReactNode; label: string; on: bool
       </span>
     </button>
   );
-}
-
-function ScreenBody({ screen }: { screen: Screen }) {
-  switch (screen.name) {
-    case "home":
-      return <HomeView />;
-    case "fix":
-      return <FixView />;
-    case "symptom":
-      return <SymptomView key={`${screen.id}-${screen.step}`} id={screen.id} step={screen.step} />;
-    case "care":
-      return <CareView />;
-    case "procedure":
-      return <ProcedureView id={screen.id} />;
-    case "procedures":
-      return <ProceduresView />;
-    case "parts":
-      return <PartsView />;
-    case "part":
-      return <PartView id={screen.id} />;
-    case "more":
-      return <MoreView />;
-    case "checklist":
-      return <ChecklistView id={screen.id} />;
-    case "lists":
-      return <ChecklistsView />;
-    case "specs":
-      return <SpecsView />;
-    case "weights":
-      return <WeightsView />;
-    case "level":
-      return <LevelView />;
-    case "tires":
-      return <TiresView />;
-    case "supplies":
-      return <SuppliesView />;
-    case "service":
-      return <ServiceView />;
-    case "recalls":
-      return <RecallsView />;
-    case "codes":
-      return <CodesView initialQuery={screen.q ?? ""} initialAppliance={screen.appliance ?? "All"} />;
-    case "log":
-      return <LogView />;
-    case "records":
-      return <RecordsView />;
-    case "backup":
-      return <BackupView />;
-    case "privacy":
-      return <PrivacyView />;
-    case "history":
-      return <OwnerHistory />;
-    case "notes":
-      return <NotesView />;
-    case "desk":
-      return <ShopSheet />;
-    case "manuals":
-      return <ManualsView />;
-    case "tools":
-      return <ToolsView />;
-    case "about":
-      return <AboutView />;
-    case "printout":
-      return <PrintView />;
-    case "table":
-      return <TableView id={screen.id} step={screen.step} />;
-    case "flows":
-      return <FlowsView />;
-    case "flow":
-      return <FlowView key={screen.id} id={screen.id} />;
-    case "figures":
-      return <FiguresView />;
-    case "figure":
-      return <FigureView id={screen.id} />;
-    case "sheet":
-      return <SheetView page={screen.page} />;
-    case "offline":
-      return <OfflineView />;
-    case "support":
-      return <SupportView />;
-  }
 }

@@ -1,37 +1,5 @@
 import type { Screen } from "@/lib/store";
-
-const PLAIN = new Set([
-  "fix",
-  "care",
-  "procedures",
-  "parts",
-  "more",
-  "lists",
-  "specs",
-  "weights",
-  "level",
-  "tires",
-  "supplies",
-  "service",
-  "recalls",
-  "log",
-  "records",
-  "backup",
-  "privacy",
-  "history",
-  "notes",
-  "desk",
-  "manuals",
-  "tools",
-  "about",
-  "printout",
-  "flows",
-  "figures",
-  "offline",
-  "support",
-]);
-
-const WITH_ID = new Set(["procedure", "part", "checklist", "flow", "figure"]);
+import { screenHashKind } from "./screens.ts";
 
 function enc(value: string) {
   return encodeURIComponent(value);
@@ -52,7 +20,7 @@ function safeId(value: string) {
 
 /** A bookmarkable address for the open screen. Home stays the plain path. */
 export function screenToHash(screen: Screen): string {
-  if (screen.name === "home") return "";
+  if (screen.name === "home" || screenHashKind(screen.name) === "none") return "";
   if (screen.name === "symptom") {
     const id = safeId(screen.id);
     if (!id) return "#/fix";
@@ -73,11 +41,11 @@ export function screenToHash(screen: Screen): string {
     const id = screen.id ? safeId(screen.id) : "";
     return id ? `#/table/${enc(id)}/${screen.step ?? 0}` : "#/table";
   }
-  if (WITH_ID.has(screen.name) && "id" in screen) {
+  if (screenHashKind(screen.name) === "id" && "id" in screen) {
     const id = safeId(screen.id);
     return id ? `#/${screen.name}/${enc(id)}` : `#/${screen.name}`;
   }
-  if (PLAIN.has(screen.name)) return `#/${screen.name}`;
+  if (screenHashKind(screen.name) === "plain") return `#/${screen.name}`;
   return "";
 }
 
@@ -113,12 +81,12 @@ export function screenFromHash(hash: string): Screen | null {
     const step = Number(parts[2] ?? 0);
     return { name: "table", id: id || undefined, step: Number.isFinite(step) ? step : 0 };
   }
-  if (WITH_ID.has(name)) {
+  if (screenHashKind(name) === "id") {
     const id = safeId(parts[1] ?? "");
     if (!id) return null;
     return { name, id } as Screen;
   }
-  if (PLAIN.has(name)) return { name } as Screen;
+  if (screenHashKind(name) === "plain") return { name } as Screen;
   return null;
 }
 

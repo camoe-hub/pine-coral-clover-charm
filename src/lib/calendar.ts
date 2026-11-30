@@ -1,5 +1,5 @@
 import type { Cadence } from "@/data/schedule";
-import { calendarDate } from "@/lib/store";
+import { calendarDate } from "@/lib/due";
 
 export type DatedJob = {
   id: string;

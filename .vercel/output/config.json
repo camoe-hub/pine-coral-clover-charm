@@ -20,6 +20,12 @@
     },
     {
       "headers": {
+        "content-disposition": "attachment; filename=\"rivetcare-host.zip\""
+      },
+      "src": "/rivetcare-host.zip"
+    },
+    {
+      "headers": {
         "cache-control": "public, max-age=31536000, immutable"
       },
       "src": "/assets/(.*)"

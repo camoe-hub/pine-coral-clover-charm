@@ -114,11 +114,30 @@ function stripInstallParams(url) {
 	const rest = params.toString();
 	return rest ? `${path}?${rest}` : path;
 }
-function renderInstallPageHtml(template, { host, url } = {}) {
-	return String(template).replaceAll("{{APP_NAME}}", escapeHtml(appNameFromHost(host))).replaceAll("{{APP_URL}}", escapeHtml(stripInstallParams(url)));
+function renderInstallPageHtml(template, { url, site } = {}) {
+	const name = String(site?.title ?? "").trim() || "Grok App";
+	const color = placeholderCardColor(site);
+	return String(template).replaceAll("{{APP_NAME}}", escapeHtml(name)).replaceAll("{{APP_URL}}", escapeHtml(stripInstallParams(url))).replaceAll("{{THEME_COLOR}}", color ? `#${color}` : "#000000");
 }
-function renderWebManifest(hostHeader) {
-	const name = appNameFromHost(hostHeader);
+function renderWebManifest(_hostHeader, site) {
+	const named = String(site?.title ?? "").trim();
+	const name = named || "Grok App";
+	const color = placeholderCardColor(site ?? {});
+	const theme = color ? `#${color}` : "#000000";
+	const icons = [{
+		src: "/__grok/icon-180.png",
+		sizes: "180x180",
+		type: "image/png"
+	}];
+	if (named) icons.push({
+		src: "/icon-192.png",
+		sizes: "192x192",
+		type: "image/png"
+	}, {
+		src: "/icon-512.png",
+		sizes: "512x512",
+		type: "image/png"
+	});
 	return JSON.stringify({
 		name,
 		short_name: name,
@@ -126,13 +145,9 @@ function renderWebManifest(hostHeader) {
 		start_url: "/",
 		scope: "/",
 		display: "standalone",
-		background_color: "#000000",
-		theme_color: "#000000",
-		icons: [{
-			src: "/__grok/icon-180.png",
-			sizes: "180x180",
-			type: "image/png"
-		}]
+		background_color: theme,
+		theme_color: theme,
+		icons
 	}, null, 2);
 }
 function grokPwaHeadTags(appName = DEFAULT_APP_NAME) {
@@ -310,10 +325,11 @@ function injectGrokPwaHead(html, ctx = {}) {
 	const documentTitle = titleFromDocument(html);
 	const appName = resolveOgTitle(site, ctx.appName ?? "Grok App", host, documentTitle);
 	let next = stripShareMetaTags(html);
-	if (!readGrokExtensionsEnabled()) next = stripGrokExtensionsScript(next);
+	const extensionsOn = ctx.extensions === false ? false : readGrokExtensionsEnabled();
+	if (!extensionsOn) next = stripGrokExtensionsScript(next);
 	const missing = grokPwaHeadTags(appName).filter(([key]) => {
-		if (key === "manifest") return !next.includes("href=\"/__grok/manifest.webmanifest\"");
-		if (key === "apple-touch-icon") return !next.includes("href=\"/__grok/icon-180.png\"");
+		if (key === "manifest") return !/<link\b[^>]*\brel=["']manifest["']/i.test(next);
+		if (key === "apple-touch-icon") return !/<link\b[^>]*\brel=["']apple-touch-icon["']/i.test(next);
 		return !next.includes(`name="${key}"`);
 	}).map(([, tag]) => tag);
 	next = insertAfterHeadOpen(next, grokOgHeadTags({
@@ -323,7 +339,7 @@ function injectGrokPwaHead(html, ctx = {}) {
 		documentTitle,
 		cwd
 	}).join(""));
-	if (readGrokExtensionsEnabled() && !next.includes("/grok-app-builder/extensions.js")) missing.push(...grokExtensionsHeadTags(projectId));
+	if (extensionsOn && !next.includes("/grok-app-builder/extensions.js")) missing.push(...grokExtensionsHeadTags(projectId));
 	else if (projectId && !next.includes("name=\"grok-project-id\"")) missing.push(`<meta name="grok-project-id" content="${escapeHtml(projectId)}">`);
 	if (projectId && !next.includes("property=\"grok:app_id\"") && !next.includes("property='grok:app_id'")) missing.push(`<meta property="grok:app_id" content="${escapeHtml(projectId)}">`);
 	const creatorTags = grokXCreatorHeadTags(creator, creatorId);
@@ -427,14 +443,15 @@ async function grokPwaMiddleware(event, next) {
 	if ((event.req.method ?? "GET").toUpperCase() !== "GET") return next();
 	const path = event.url.pathname;
 	const urlWithQuery = path + event.url.search;
-	if (path === "/__grok/manifest.webmanifest" || path === "/__grok/manifest.json") return new Response(renderWebManifest(requestHost(event)), { headers: {
+	if (path === "/__grok/manifest.webmanifest" || path === "/__grok/manifest.json") return new Response(renderWebManifest(requestHost(event), grokOgIdentity.site), { headers: {
 		"content-type": "application/manifest+json; charset=utf-8",
 		"cache-control": "no-cache"
 	} });
 	if (isInstallQuery(urlWithQuery) && isDocumentPath(path) && acceptsHtml(event.req.headers.get("accept"))) {
 		const html = renderInstallPageHtml(install_page_default, {
 			host: requestHost(event),
-			url: urlWithQuery
+			url: urlWithQuery,
+			site: grokOgIdentity.site
 		});
 		return new Response(html, { headers: {
 			"content-type": "text/html; charset=utf-8",
@@ -477,44 +494,213 @@ function httpsRedirect(event, next) {
 	});
 }
 //#endregion
+//#region src/lib/screens.ts
+/** One row per screen. A missing name is a type error. */
+var SCREEN_META = {
+	home: {
+		tab: "home",
+		hash: "none",
+		root: true,
+		title: "RivetCare"
+	},
+	fix: {
+		tab: "fix",
+		hash: "plain",
+		root: true,
+		title: "Fix"
+	},
+	symptom: {
+		tab: "fix",
+		hash: "symptom",
+		title: "Check"
+	},
+	care: {
+		tab: "care",
+		hash: "plain",
+		root: true,
+		title: "Maintain"
+	},
+	procedure: {
+		tab: "care",
+		hash: "id",
+		title: "Procedure"
+	},
+	procedures: {
+		tab: "care",
+		hash: "plain",
+		title: "Procedures"
+	},
+	parts: {
+		tab: "more",
+		hash: "plain",
+		root: true,
+		title: "Parts"
+	},
+	part: {
+		tab: "more",
+		hash: "id",
+		title: "Part"
+	},
+	more: {
+		tab: "more",
+		hash: "plain",
+		root: true,
+		title: "Library"
+	},
+	checklist: {
+		tab: "more",
+		hash: "id",
+		title: "Checklist"
+	},
+	lists: {
+		tab: "more",
+		hash: "plain",
+		title: "Checklists"
+	},
+	specs: {
+		tab: "more",
+		hash: "plain",
+		title: "Glovebox card"
+	},
+	weights: {
+		tab: "more",
+		hash: "plain",
+		title: "Weights"
+	},
+	level: {
+		tab: "more",
+		hash: "plain",
+		title: "Trailer level"
+	},
+	tires: {
+		tab: "care",
+		hash: "plain",
+		title: "Tires"
+	},
+	supplies: {
+		tab: "care",
+		hash: "supplies",
+		title: (screen) => screen.name === "supplies" ? screen.part === "battery" ? "Batteries" : screen.part === "propane" ? "Propane cylinders" : "Cylinders" : "Cylinders"
+	},
+	service: {
+		tab: "more",
+		hash: "plain",
+		title: "Service"
+	},
+	recalls: {
+		tab: "more",
+		hash: "plain",
+		title: "Recalls"
+	},
+	codes: {
+		tab: "fix",
+		hash: "codes",
+		title: "Fault codes"
+	},
+	log: {
+		tab: "records",
+		hash: "plain",
+		root: true,
+		title: "Service log"
+	},
+	records: {
+		tab: "records",
+		hash: "plain",
+		root: true,
+		title: "Records"
+	},
+	backup: {
+		tab: "records",
+		hash: "plain",
+		title: "Backup"
+	},
+	privacy: {
+		tab: "more",
+		hash: "plain",
+		title: "Privacy"
+	},
+	history: {
+		tab: "records",
+		hash: "plain",
+		title: "Owner's history"
+	},
+	notes: {
+		tab: "records",
+		hash: "plain",
+		title: "Notes"
+	},
+	desk: {
+		tab: "records",
+		hash: "plain",
+		title: "Shop sheet"
+	},
+	manuals: {
+		tab: "more",
+		hash: "plain",
+		title: "Manuals"
+	},
+	tools: {
+		tab: "more",
+		hash: "plain",
+		title: "On-board kit"
+	},
+	about: {
+		tab: "more",
+		hash: "plain",
+		title: "About"
+	},
+	printout: {
+		tab: "more",
+		hash: "plain",
+		title: "Print checklist"
+	},
+	table: {
+		tab: "fix",
+		hash: "table",
+		title: "Checks table"
+	},
+	flows: {
+		tab: "fix",
+		hash: "plain",
+		title: "Flowcharts"
+	},
+	flow: {
+		tab: "fix",
+		hash: "id",
+		title: "Flowchart"
+	},
+	figures: {
+		tab: "more",
+		hash: "plain",
+		title: "Figures"
+	},
+	figure: {
+		tab: "more",
+		hash: "id",
+		title: "Figure"
+	},
+	sheet: {
+		tab: "more",
+		hash: "sheet",
+		title: "Figures"
+	},
+	offline: {
+		tab: "more",
+		hash: "plain",
+		title: "Offline"
+	},
+	support: {
+		tab: "more",
+		hash: "plain",
+		title: "Support"
+	}
+};
+function screenHashKind(name) {
+	if (Object.prototype.hasOwnProperty.call(SCREEN_META, name)) return SCREEN_META[name].hash;
+	return null;
+}
+//#endregion
 //#region src/lib/screen-url.ts
-var PLAIN = /* @__PURE__ */ new Set([
-	"fix",
-	"care",
-	"procedures",
-	"parts",
-	"more",
-	"lists",
-	"specs",
-	"weights",
-	"level",
-	"tires",
-	"supplies",
-	"service",
-	"recalls",
-	"log",
-	"records",
-	"backup",
-	"privacy",
-	"history",
-	"notes",
-	"desk",
-	"manuals",
-	"tools",
-	"about",
-	"printout",
-	"flows",
-	"figures",
-	"offline",
-	"support"
-]);
-var WITH_ID = /* @__PURE__ */ new Set([
-	"procedure",
-	"part",
-	"checklist",
-	"flow",
-	"figure"
-]);
 function enc(value) {
 	return encodeURIComponent(value);
 }
@@ -531,7 +717,7 @@ function safeId(value) {
 }
 /** A bookmarkable address for the open screen. Home stays the plain path. */
 function screenToHash(screen) {
-	if (screen.name === "home") return "";
+	if (screen.name === "home" || screenHashKind(screen.name) === "none") return "";
 	if (screen.name === "symptom") {
 		const id = safeId(screen.id);
 		if (!id) return "#/fix";
@@ -550,11 +736,11 @@ function screenToHash(screen) {
 		const id = screen.id ? safeId(screen.id) : "";
 		return id ? `#/table/${enc(id)}/${screen.step ?? 0}` : "#/table";
 	}
-	if (WITH_ID.has(screen.name) && "id" in screen) {
+	if (screenHashKind(screen.name) === "id" && "id" in screen) {
 		const id = safeId(screen.id);
 		return id ? `#/${screen.name}/${enc(id)}` : `#/${screen.name}`;
 	}
-	if (PLAIN.has(screen.name)) return `#/${screen.name}`;
+	if (screenHashKind(screen.name) === "plain") return `#/${screen.name}`;
 	return "";
 }
 /** The screen named in a shared or reloaded address. Null means Home. */
@@ -605,7 +791,7 @@ function screenFromHash(hash) {
 			step: Number.isFinite(step) ? step : 0
 		};
 	}
-	if (WITH_ID.has(name)) {
+	if (screenHashKind(name) === "id") {
 		const id = safeId(parts[1] ?? "");
 		if (!id) return null;
 		return {
@@ -613,7 +799,7 @@ function screenFromHash(hash) {
 			id
 		};
 	}
-	if (PLAIN.has(name)) return { name };
+	if (screenHashKind(name) === "plain") return { name };
 	return null;
 }
 /** Published pages. These stay real addresses. Every other screen is a hash. */
@@ -658,10 +844,15 @@ var findRouteRules = /* @__PURE__ */ (() => {
 		options: { "cache-control": "no-store" }
 	}], $2 = [{
 		name: "headers",
+		route: "/rivetcare-host.zip",
+		handler: headers,
+		options: { "content-disposition": "attachment; filename=\"rivetcare-host.zip\"" }
+	}], $3 = [{
+		name: "headers",
 		route: "/assets/**",
 		handler: headers,
 		options: { "cache-control": "public, max-age=31536000, immutable" }
-	}], $3 = [{
+	}], $4 = [{
 		name: "headers",
 		route: "/**",
 		handler: headers,
@@ -678,15 +869,16 @@ var findRouteRules = /* @__PURE__ */ (() => {
 		if (p.charCodeAt(p.length - 1) === 47) p = p.slice(0, -1) || "/";
 		if (p === "/sw.js") r.unshift({ data: $0 });
 		else if (p === "/version.txt") r.unshift({ data: $1 });
+		else if (p === "/rivetcare-host.zip") r.unshift({ data: $2 });
 		let s = p.split("/");
 		if (s.length > 1) {
 			if (s[1] === "assets") r.unshift({
-				data: $2,
+				data: $3,
 				params: { "_": s.slice(2).join("/") }
 			});
 		}
 		r.unshift({
-			data: $3,
+			data: $4,
 			params: { "_": s.slice(1).join("/") }
 		});
 		return r;

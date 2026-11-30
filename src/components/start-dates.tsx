@@ -2,7 +2,8 @@ import { useState } from "react";
 import { coachYear, procedureFits } from "@/data/coach";
 import { modelById } from "@/data/models";
 import { tasks } from "@/data/schedule";
-import { dueOf, useApp } from "@/lib/store";
+import { dueOf } from "@/lib/due";
+import { useApp } from "@/lib/store";
 import { jobMark } from "@/lib/tires";
 import { todayIso, formatWhen } from "@/lib/date";
 

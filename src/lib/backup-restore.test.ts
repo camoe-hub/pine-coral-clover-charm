@@ -40,7 +40,7 @@ describe("backup name", () => {
       const pending = useApp.getState().importBackup(file);
       assert.equal(pending.ok, true);
       if (!pending.ok) continue;
-      assert.equal(pending.apply(), true);
+      assert.equal(await pending.apply(), true);
       assert.equal(useApp.getState().log[0]?.note, file.log[0].note);
     }
     const written = backupHead({
@@ -85,7 +85,7 @@ describe("a restore does not wipe a coach the file does not contain", () => {
     });
     assert.equal(pending.ok, true);
     if (!pending.ok) return;
-    assert.equal(useApp.getState().addNote("after preview"), true);
+    assert.equal(await useApp.getState().addNote("after preview"), true);
     assert.equal(pending.apply(), true);
     assert.equal(useApp.getState().modelId, "gt27");
     assert.equal(useApp.getState().coaches.c28?.notes.some((note) => note.text === "after preview"), true);
@@ -107,7 +107,7 @@ describe("a restore does not wipe a coach the file does not contain", () => {
     });
     assert.equal(pending.ok, true);
     if (!pending.ok) return;
-    assert.equal(useApp.getState().addNote("after preview"), true);
+    assert.equal(await useApp.getState().addNote("after preview"), true);
     assert.equal(pending.apply(), true);
     assert.equal(useApp.getState().notes.some((note) => note.text === "after preview"), false);
     assert.equal(useApp.getState().odometer, 4);
