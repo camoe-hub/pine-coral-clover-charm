@@ -10,13 +10,13 @@ import "@/styles.css";
 function LaunchSplash() {
   const [show, setShow] = useState(true);
   useLayoutEffect(() => {
-    const timer = window.setTimeout(() => setShow(false), 1700);
+    const timer = window.setTimeout(() => setShow(false), 2700);
     return () => window.clearTimeout(timer);
   }, []);
   if (!show) return null;
   return (
     <div className="launch-splash">
-      <img src="/splash/brand.jpg?v=3" alt="RivetCare is an independent app and is not affiliated with, endorsed by, or sponsored by Airstream, Inc. or Thor Industries." />
+      <img src="/splash/brand.jpg?v=4" alt="RivetCare is an independent app. Airstream® is a registered trademark of Thor Tech, Inc. RivetCare is not affiliated with, endorsed by, or sponsored by Thor Tech, Inc." />
     </div>
   );
 }

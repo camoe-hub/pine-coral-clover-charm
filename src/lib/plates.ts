@@ -142,6 +142,6 @@ export function repairNote(input: {
     input.stopBody.trim(),
   ];
   if (input.plate) lines.push("", input.plate);
-  lines.push("", "An aid, not a diagnosis. RivetCare is an independent app and is not affiliated with, endorsed by, or sponsored by Airstream, Inc. or Thor Industries.");
+  lines.push("", "An aid, not a diagnosis. RivetCare is an independent app. Airstream® is a registered trademark of Thor Tech, Inc. RivetCare is not affiliated with, endorsed by, or sponsored by Thor Tech, Inc.");
   return lines.join("\n").slice(0, 2000);
 }

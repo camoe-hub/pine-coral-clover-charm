@@ -34,13 +34,13 @@ function LaunchSplash() {
       setShow(false);
       return;
     }
-    const timer = window.setTimeout(() => setShow(false), 1700);
+    const timer = window.setTimeout(() => setShow(false), 2700);
     return () => window.clearTimeout(timer);
   }, []);
   if (!show) return null;
   return (
     <div className="launch-splash">
-      <img src="/splash/brand.jpg?v=3" alt={INDEPENDENCE} />
+      <img src="/splash/brand.jpg?v=4" alt={INDEPENDENCE} />
     </div>
   );
 }
@@ -71,7 +71,7 @@ export const Route = createRootRoute({
       { rel: "apple-touch-icon", href: "/icon-180.png" },
       ...SPLASHES.map(([width, height, ratio]) => ({
         rel: "apple-touch-startup-image",
-        href: `/splash/${width * ratio}x${height * ratio}.png?v=3`,
+        href: `/splash/${width * ratio}x${height * ratio}.png?v=4`,
         media: `screen and (device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${ratio}) and (orientation: portrait)`,
       })),
     ],
