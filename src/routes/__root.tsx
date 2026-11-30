@@ -4,6 +4,7 @@ import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-r
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import { documentCsp } from "@/lib/security-headers";
+import { INDEPENDENCE } from "@/components/disclaimer";
 import appCss from "../styles.css?url";
 
 const APP_NAME = "RivetCare";
@@ -39,7 +40,7 @@ function LaunchSplash() {
   if (!show) return null;
   return (
     <div className="launch-splash">
-      <img src="/splash/brand.jpg?v=2" alt="" />
+      <img src="/splash/brand.jpg?v=3" alt={INDEPENDENCE} />
     </div>
   );
 }
@@ -50,7 +51,7 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" },
       { title: APP_NAME },
-      { name: "description", content: "An independent checklist for Airstream owners. Not affiliated with Airstream, Inc." },
+      { name: "description", content: INDEPENDENCE },
       { name: "theme-color", content: "#152A6A" },
       { name: "apple-mobile-web-app-title", content: APP_NAME },
       { name: "mobile-web-app-capable", content: "yes" },
@@ -70,7 +71,7 @@ export const Route = createRootRoute({
       { rel: "apple-touch-icon", href: "/icon-180.png" },
       ...SPLASHES.map(([width, height, ratio]) => ({
         rel: "apple-touch-startup-image",
-        href: `/splash/${width * ratio}x${height * ratio}.png`,
+        href: `/splash/${width * ratio}x${height * ratio}.png?v=3`,
         media: `screen and (device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${ratio}) and (orientation: portrait)`,
       })),
     ],

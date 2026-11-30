@@ -1,4 +1,4 @@
-/** Shared by the in-app screens and the public /privacy and /support pages. */
+import { INDEPENDENCE } from "@/components/disclaimer";
 export function LegalNotice() {
   return (
     <section className="space-y-2">
@@ -59,7 +59,7 @@ export function PrivacySections() {
         <h2 className="text-2xl text-ink">Children</h2>
         <p className="text-base text-ink">This app is not made for children and it has no account to sign up for.</p>
       </section>
-      <p className="text-base text-ink">RivetCare is an independent owner aid. It is not affiliated with Airstream, Inc., and it is not a substitute for the model-year manual. This notice describes what this copy does. It is not a warranty.</p>
+      <p className="text-base text-ink">{INDEPENDENCE} It is not a substitute for the model-year manual. This notice describes what this copy does. It is not a warranty.</p>
     </>
   );
 }
@@ -67,7 +67,7 @@ export function PrivacySections() {
 export function SupportSections() {
   return (
     <>
-      <p className="text-base text-ink">RivetCare is an independent checklist for the owner of an Airstream trailer. It is not affiliated with Airstream, Inc., and it has no account and no call center.</p>
+      <p className="text-base text-ink">{INDEPENDENCE} It has no account and no call center.</p>
       <LegalNotice />
       <section className="space-y-2">
         <h2 className="text-2xl text-ink">Use the app</h2>

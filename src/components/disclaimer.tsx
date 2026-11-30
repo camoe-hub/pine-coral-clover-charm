@@ -1,8 +1,11 @@
+export const INDEPENDENCE =
+  "RivetCare is an independent app and is not affiliated with, endorsed by, or sponsored by Airstream, Inc. or Thor Industries.";
+
 export function DisclaimerCopy() {
   return (
     <div className="space-y-3 text-sm leading-relaxed text-ink">
       <p>
-        RivetCare is an independent checklist for the owner of an Airstream trailer. It is not published by, endorsed by, or affiliated with Airstream, Inc. Airstream® is a trademark of Thor Tech, Inc. Coach and model names are used only to identify the trailer. They are trademarks of Thor Tech, Inc. This app does not use the Airstream logo.
+        {INDEPENDENCE} Airstream® is a trademark of Thor Tech, Inc. Coach and model names are used only to identify the trailer. They are trademarks of Thor Tech, Inc. This app does not use the Airstream logo.
       </p>
       <p>
         Truma, Dometic, Atwood, Suburban, Alde, Battle Born, Dexter, Victron, Norcold, Garnet, Lippert, Progressive Dynamics, SHURflo, Goodyear, GE, Fogatti, and Fantastic Fan are trademarks of their owners. They are named only to say which equipment is installed. This app does not use their logos.
@@ -24,5 +27,5 @@ export function DisclaimerCopy() {
 }
 
 export function AffiliationNote() {
-  return <p className="text-sm text-muted">Independent checklist. Not affiliated with Airstream, Inc.</p>;
+  return <p className="text-sm text-muted">{INDEPENDENCE}</p>;
 }

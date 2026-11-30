@@ -1,6 +1,7 @@
 {
   "name": "RivetCare",
   "short_name": "RivetCare",
+  "description": "RivetCare is an independent app and is not affiliated with, endorsed by, or sponsored by Airstream, Inc. or Thor Industries.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

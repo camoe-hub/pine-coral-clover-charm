@@ -142,6 +142,6 @@ export function repairNote(input: {
     input.stopBody.trim(),
   ];
   if (input.plate) lines.push("", input.plate);
-  lines.push("", "An aid, not a diagnosis. Not affiliated with Airstream, Inc.");
+  lines.push("", "An aid, not a diagnosis. RivetCare is an independent app and is not affiliated with, endorsed by, or sponsored by Airstream, Inc. or Thor Industries.");
   return lines.join("\n").slice(0, 2000);
 }

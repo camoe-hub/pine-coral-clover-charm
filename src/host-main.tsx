@@ -16,7 +16,7 @@ function LaunchSplash() {
   if (!show) return null;
   return (
     <div className="launch-splash">
-      <img src="/splash/brand.jpg?v=2" alt="" />
+      <img src="/splash/brand.jpg?v=3" alt="RivetCare is an independent app and is not affiliated with, endorsed by, or sponsored by Airstream, Inc. or Thor Industries." />
     </div>
   );
 }

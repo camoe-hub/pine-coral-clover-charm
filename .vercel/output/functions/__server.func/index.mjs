@@ -13,6 +13,7 @@ var install_page_default = "<!DOCTYPE html>\n<html lang=\"en\" class=\"device-de
 //#region \0virtual:grok-og-identity
 var grokOgIdentity = { "site": {
 	"title": "RivetCare",
+	"description": "RivetCare is an independent app and is not affiliated with, endorsed by, or sponsored by Airstream, Inc. or Thor Industries.",
 	"card": "custom",
 	"color": "152A6A",
 	"image": "/og.jpg"
