@@ -1,7 +1,7 @@
 {
   "name": "app-builder-workspace",
   "private": true,
-  "version": "2026.11.98",
+  "version": "2026.11.99",
   "sideEffects": false,
   "type": "module",
   "overrides": {

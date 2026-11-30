@@ -1,5 +1,5 @@
-/* SHELL includes the package.json version. The build replaces 2026.11.98. */
-const SHELL = "rivetcare-shell-2026.11.98";
+/* SHELL includes the package.json version. The build replaces 2026.11.99. */
+const SHELL = "rivetcare-shell-2026.11.99";
 const FIGURES = "rivetcare-figures-v5";
 /** Home script is about 440 KB. A screen chunk can be larger. Parts books and zip tables stay out of the cache. */
 const SHELL_MAX = 2 * 1024 * 1024;
@@ -202,7 +202,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 function updatePage() {
-  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>RivetCare</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#152A6A;color:#fff;font-family:system-ui,sans-serif;padding:24px}div{max-width:22rem}h1{font-size:1.6rem;line-height:1.2;margin:0}p{margin:0.6rem 0 0;font-size:1rem;line-height:1.4}button{margin-top:1.2rem;min-height:44px;border:0;border-radius:999px;padding:0 1.2rem;background:#fff;color:#152A6A;font:inherit;font-weight:700}</style><div><h1>A newer copy is ready.</h1><p>RivetCare 2026.11.98. Your records stay on this phone.</p><form method="get" action="/"><input type="hidden" name="updated" value="1"><button type="submit">Update</button></form></div></html>`;
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>RivetCare</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#152A6A;color:#fff;font-family:system-ui,sans-serif;padding:24px}div{max-width:22rem}h1{font-size:1.6rem;line-height:1.2;margin:0}p{margin:0.6rem 0 0;font-size:1rem;line-height:1.4}button{margin-top:1.2rem;min-height:44px;border:0;border-radius:999px;padding:0 1.2rem;background:#fff;color:#152A6A;font:inherit;font-weight:700}</style><div><h1>A newer copy is ready.</h1><p>RivetCare 2026.11.99. Your records stay on this phone.</p><form method="get" action="/"><input type="hidden" name="updated" value="1"><button type="submit">Update</button></form></div></html>`;
   return new Response(html, {
     status: 200,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },

@@ -16,7 +16,7 @@ function LaunchSplash() {
   if (!show) return null;
   return (
     <div className="launch-splash">
-      <img src="/splash/brand.jpg?v=5" alt="" />
+      <img src="/splash/brand.jpg?v=6" alt="" />
       <p>RivetCare is an independent app. Airstream® is a registered trademark of Thor Tech, Inc. RivetCare is not affiliated with, endorsed by, or sponsored by Thor Tech, Inc.</p>
     </div>
   );
