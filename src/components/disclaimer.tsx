@@ -27,5 +27,5 @@ export function DisclaimerCopy() {
 }
 
 export function AffiliationNote() {
-  return <p className="text-sm text-muted">{INDEPENDENCE}</p>;
+  return <p className="text-[0.8125rem] leading-snug text-muted">{INDEPENDENCE}</p>;
 }

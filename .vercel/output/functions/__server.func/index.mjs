@@ -115,30 +115,11 @@ function stripInstallParams(url) {
 	const rest = params.toString();
 	return rest ? `${path}?${rest}` : path;
 }
-function renderInstallPageHtml(template, { url, site } = {}) {
-	const name = String(site?.title ?? "").trim() || "Grok App";
-	const color = placeholderCardColor(site);
-	return String(template).replaceAll("{{APP_NAME}}", escapeHtml(name)).replaceAll("{{APP_URL}}", escapeHtml(stripInstallParams(url))).replaceAll("{{THEME_COLOR}}", color ? `#${color}` : "#000000");
+function renderInstallPageHtml(template, { host, url } = {}) {
+	return String(template).replaceAll("{{APP_NAME}}", escapeHtml(appNameFromHost(host))).replaceAll("{{APP_URL}}", escapeHtml(stripInstallParams(url)));
 }
-function renderWebManifest(_hostHeader, site) {
-	const named = String(site?.title ?? "").trim();
-	const name = named || "Grok App";
-	const color = placeholderCardColor(site ?? {});
-	const theme = color ? `#${color}` : "#000000";
-	const icons = [{
-		src: "/__grok/icon-180.png",
-		sizes: "180x180",
-		type: "image/png"
-	}];
-	if (named) icons.push({
-		src: "/icon-192.png",
-		sizes: "192x192",
-		type: "image/png"
-	}, {
-		src: "/icon-512.png",
-		sizes: "512x512",
-		type: "image/png"
-	});
+function renderWebManifest(hostHeader) {
+	const name = appNameFromHost(hostHeader);
 	return JSON.stringify({
 		name,
 		short_name: name,
@@ -146,9 +127,13 @@ function renderWebManifest(_hostHeader, site) {
 		start_url: "/",
 		scope: "/",
 		display: "standalone",
-		background_color: theme,
-		theme_color: theme,
-		icons
+		background_color: "#000000",
+		theme_color: "#000000",
+		icons: [{
+			src: "/__grok/icon-180.png",
+			sizes: "180x180",
+			type: "image/png"
+		}]
 	}, null, 2);
 }
 function grokPwaHeadTags(appName = DEFAULT_APP_NAME) {
@@ -326,11 +311,10 @@ function injectGrokPwaHead(html, ctx = {}) {
 	const documentTitle = titleFromDocument(html);
 	const appName = resolveOgTitle(site, ctx.appName ?? "Grok App", host, documentTitle);
 	let next = stripShareMetaTags(html);
-	const extensionsOn = ctx.extensions === false ? false : readGrokExtensionsEnabled();
-	if (!extensionsOn) next = stripGrokExtensionsScript(next);
+	if (!readGrokExtensionsEnabled()) next = stripGrokExtensionsScript(next);
 	const missing = grokPwaHeadTags(appName).filter(([key]) => {
-		if (key === "manifest") return !/<link\b[^>]*\brel=["']manifest["']/i.test(next);
-		if (key === "apple-touch-icon") return !/<link\b[^>]*\brel=["']apple-touch-icon["']/i.test(next);
+		if (key === "manifest") return !next.includes("href=\"/__grok/manifest.webmanifest\"");
+		if (key === "apple-touch-icon") return !next.includes("href=\"/__grok/icon-180.png\"");
 		return !next.includes(`name="${key}"`);
 	}).map(([, tag]) => tag);
 	next = insertAfterHeadOpen(next, grokOgHeadTags({
@@ -340,7 +324,7 @@ function injectGrokPwaHead(html, ctx = {}) {
 		documentTitle,
 		cwd
 	}).join(""));
-	if (extensionsOn && !next.includes("/grok-app-builder/extensions.js")) missing.push(...grokExtensionsHeadTags(projectId));
+	if (readGrokExtensionsEnabled() && !next.includes("/grok-app-builder/extensions.js")) missing.push(...grokExtensionsHeadTags(projectId));
 	else if (projectId && !next.includes("name=\"grok-project-id\"")) missing.push(`<meta name="grok-project-id" content="${escapeHtml(projectId)}">`);
 	if (projectId && !next.includes("property=\"grok:app_id\"") && !next.includes("property='grok:app_id'")) missing.push(`<meta property="grok:app_id" content="${escapeHtml(projectId)}">`);
 	const creatorTags = grokXCreatorHeadTags(creator, creatorId);
@@ -444,15 +428,14 @@ async function grokPwaMiddleware(event, next) {
 	if ((event.req.method ?? "GET").toUpperCase() !== "GET") return next();
 	const path = event.url.pathname;
 	const urlWithQuery = path + event.url.search;
-	if (path === "/__grok/manifest.webmanifest" || path === "/__grok/manifest.json") return new Response(renderWebManifest(requestHost(event), grokOgIdentity.site), { headers: {
+	if (path === "/__grok/manifest.webmanifest" || path === "/__grok/manifest.json") return new Response(renderWebManifest(requestHost(event)), { headers: {
 		"content-type": "application/manifest+json; charset=utf-8",
 		"cache-control": "no-cache"
 	} });
 	if (isInstallQuery(urlWithQuery) && isDocumentPath(path) && acceptsHtml(event.req.headers.get("accept"))) {
 		const html = renderInstallPageHtml(install_page_default, {
 			host: requestHost(event),
-			url: urlWithQuery,
-			site: grokOgIdentity.site
+			url: urlWithQuery
 		});
 		return new Response(html, { headers: {
 			"content-type": "text/html; charset=utf-8",

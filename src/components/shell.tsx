@@ -605,7 +605,7 @@ export function Shell() {
       <RestoreHold />
 
       {searching ? (
-        <main id="content" className="relative z-10 px-4 py-3 pb-28">
+        <main id="content" className="relative z-10 px-4 py-3 pb-[calc(7.5rem+env(safe-area-inset-bottom))]">
           <h1 className="sr-only">Search results</h1>
           {!q && (
             <div className="flex flex-wrap gap-2">
@@ -637,7 +637,7 @@ export function Shell() {
           </div>
         </main>
       ) : (
-        <main id="content" inert={lock || undefined} className="relative z-10 px-4 pb-28 pt-1 print:px-0 print:pb-0 print:pt-0">
+        <main id="content" inert={lock || undefined} className="relative z-10 px-4 pb-[calc(7.5rem+env(safe-area-inset-bottom))] pt-1 print:px-0 print:pb-0 print:pt-0">
           <ScreenBoundary key={screenToHash(screen) || "/"}>
             <Suspense fallback={<ScreenSkeleton />}>
               <ScreenBody screen={screen} />
@@ -646,7 +646,6 @@ export function Shell() {
           {screen.name === "home" ? (
             <div className="mt-8 px-1 text-center">
               <p className="text-sm font-semibold text-ink">RivetCare</p>
-              <p className="text-sm text-muted">@RivetCareApp</p>
               <AffiliationNote />
             </div>
           ) : null}
